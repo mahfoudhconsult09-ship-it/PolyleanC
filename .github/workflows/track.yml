@@ -1,0 +1,36 @@
+name: PolyLean tracker
+
+on:
+  schedule:
+    - cron: "17 */3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: polylean-tracker
+  cancel-in-progress: false
+
+jobs:
+  track:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Record picks and settle finished markets
+        run: node tracker.mjs
+      - name: Save the public record
+        run: |
+          git config user.name "polylean-tracker"
+          git config user.email "polylean-tracker@users.noreply.github.com"
+          git add results/ledger.json
+          if git diff --cached --quiet; then
+            echo "Nothing changed."
+          else
+            git commit -m "Update public record [skip ci] [skip netlify]"
+            git push
+          fi

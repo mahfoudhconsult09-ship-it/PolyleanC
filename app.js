@@ -124,12 +124,15 @@
 
   // ---- state -------------------------------------------------------------------
   const THRESHOLDS = [0.6, 0.7, 0.75, 0.8, 0.9];
+  const HORIZONS = [[7, "1 week"], [30, "1 month"], [90, "3 months"], [180, "6 months"], [0, "Any"]];   // days until the market ends; 0 = no limit
   const state = {
     data: null, ledger: { entries: [] }, cat: "All", running: false,
     view: "actions",                                         // actions | likely | all
     threshold: store.get("polylean.threshold", PL.PLAN.DEFAULT_THRESHOLD),
     bankroll: store.get("polylean.bankroll", 0),
+    horizon: store.get("polylean.horizon", 180),
   };
+  if (!HORIZONS.some((h) => h[0] === state.horizon)) state.horizon = 180;
   if (!THRESHOLDS.includes(state.threshold)) state.threshold = PL.PLAN.DEFAULT_THRESHOLD;
   if (!(state.bankroll >= 0)) state.bankroll = 0;
 
@@ -208,6 +211,13 @@
     return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
   }
 
+  // A market with no end date, or one that ends later than the chosen window, is hidden (its money would be tied up too long).
+  function inHorizon(r) {
+    if (!state.horizon) return true;
+    const t = r.end ? new Date(r.end).getTime() : NaN;
+    return !isNaN(t) && t - Date.now() <= state.horizon * 864e5;
+  }
+
   function tierOf(r) { return PL.classify(r, state.threshold); }
 
   function chip(text, pressed, onclick) {
@@ -224,7 +234,9 @@
     const via = d.route.gamma ? (d.route.gamma.startsWith("/proxy") ? "via Netlify" : "direct from Polymarket") : "";
     $("#asof").textContent = "Live prices fetched " + ago(d.updated) + (via ? " · " + via : "");
 
-    const tiers = d.markets.map((r) => ({ r, c: tierOf(r) }));
+    const mk = d.markets.filter(inHorizon);
+    const hidden = d.markets.length - mk.length;
+    const tiers = mk.map((r) => ({ r, c: tierOf(r) }));
     const count = (t) => tiers.filter((x) => x.c.tier === t).length;
     const nAction = count("action"), nLikely = count("likely"), nLow = count("lowchance");
 
@@ -234,20 +246,27 @@
       state.threshold = t; store.set("polylean.threshold", t); render();
     })));
 
+    // ends within
+    const hz = $("#hz"); hz.replaceChildren();
+    HORIZONS.forEach(([days, label]) => hz.append(chip(label, state.horizon === days, () => {
+      state.horizon = days; store.set("polylean.horizon", days); render();
+    })));
+
     // which list
     const views = $("#views"); views.replaceChildren();
-    [["actions", "Actions (" + nAction + ")"], ["likely", "High chance, no edge (" + nLikely + ")"], ["all", "All markets (" + d.markets.length + ")"]]
+    [["actions", "Actions (" + nAction + ")"], ["likely", "High chance, no edge (" + nLikely + ")"], ["all", "All markets (" + mk.length + ")"]]
       .forEach(([v, label]) => views.append(chip(label, state.view === v, () => { state.view = v; render(); })));
 
     // category
-    const cats = ["All", ...new Set(d.markets.map((x) => x.category))];
+    const cats = ["All", ...new Set(mk.map((x) => x.category))];
     const box = $("#filters"); box.replaceChildren();
     cats.forEach((c) => box.append(chip(c, state.cat === c, () => { state.cat = c; render(); })));
 
-    const withSources = d.markets.filter((m) => m.sources.length).length;
-    $("#meta").textContent = d.markets.length + " markets scanned, " + withSources + " with a matching outside forecast. " +
+    const withSources = mk.filter((m) => m.sources.length).length;
+    $("#meta").textContent = mk.length + " markets shown, " + withSources + " with a matching outside forecast. " +
       nAction + " action" + (nAction === 1 ? "" : "s") + " at " + Math.round(state.threshold * 100) + "%+ chance" +
-      (nLow ? ", " + nLow + " more with an edge but a lower chance." : ".");
+      (nLow ? ", " + nLow + " more with an edge but a lower chance." : ".") +
+      (hidden ? " " + hidden + " hidden because they end later than your window (or have no end date)." : "");
 
     const wanted = (x) => state.view === "all" || (state.view === "actions" && x.c.tier === "action") || (state.view === "likely" && x.c.tier === "likely");
     const rows = tiers.filter((x) => wanted(x) && (state.cat === "All" || x.r.category === state.cat));
@@ -255,7 +274,7 @@
       b.r.edge - a.r.edge || b.r.volume24h - a.r.volume24h);
     const list = $("#list"); list.replaceChildren();
     if (!rows.length) list.append(el("p", { class: "meta", text: state.view === "actions"
-      ? "No actions right now at " + Math.round(state.threshold * 100) + "%+ chance. That is normal: most of the time the market already looks right. Try the other lists to see why."
+      ? "No actions right now at " + Math.round(state.threshold * 100) + "%+ chance. That is normal: most of the time the market already looks right. Try the other lists, or widen \"Ends within\", to see more."
       : "Nothing matches this list and category." }));
     rows.forEach((x) => list.append(card(x.r, x.c)));
     renderRecord();
@@ -381,10 +400,66 @@
     box.append(tb);
   }
 
+  // ---- public record (written by the tracker on GitHub; every visitor sees the same list) ----
+  const PUBLIC_URL = window.POLYLEAN_LEDGER_URL || "";
+  const pub = { t: 0, data: null };
+
+  async function loadPublic() {
+    if (pub.data && Date.now() - pub.t < 5 * 60e3) return pub.data;
+    const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 20000);
+    try {
+      const r = await fetch(PUBLIC_URL + "?t=" + Math.floor(Date.now() / 300000), { signal: ctl.signal });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const j = JSON.parse(await r.text());                      // GitHub serves this file as plain text, so parse it ourselves
+      if (!j || !Array.isArray(j.entries)) throw new Error("unexpected file");
+      pub.data = j; pub.t = Date.now();
+      return j;
+    } finally { clearTimeout(timer); }
+  }
+
+  async function renderPublic() {
+    const box = $("#public"); box.replaceChildren();
+    if (!PUBLIC_URL || /YOUR-GITHUB|YOUR-REPO/.test(PUBLIC_URL)) {
+      box.append(el("p", { class: "meta", text: "The public record is not connected yet. Set your GitHub username and repository name in config.js." })); return;
+    }
+    box.append(el("p", { class: "meta", text: "Loading the public record…" }));
+    let j;
+    try { j = await loadPublic(); }
+    catch (e) {
+      box.replaceChildren(el("p", { class: "meta", text: "Could not load the public record (" + e.message + "). It may not exist yet (the tracker has to run once), or the repository may be private. Try again in a few minutes." }));
+      return;
+    }
+    box.replaceChildren();
+    const es = j.entries;
+    const thr = PL.PLAN.DEFAULT_THRESHOLD;
+    box.append(el("p", { class: "meta", text: "Kept automatically on GitHub, the same for everyone. The tracker runs every few hours, records each pick at the price it sees then, and marks it Won or Lost when the market settles. Only markets ending within " +
+      (j.horizon_days || 180) + " days are recorded. Last run: " + (j.updated ? ago(j.updated) : "unknown") + "." }));
+    box.append(el("h3", { class: "sec", text: "Action picks (" + Math.round(thr * 100) + "%+ chance)" }), statTiles(PL.computeStats(es.filter((e) => PL.entryChance(e) >= thr))));
+    const all = PL.computeStats(es);
+    box.append(el("h3", { class: "sec", text: "Every lean, any chance" }), statTiles(all));
+    if (all.resolved) {
+      box.append(el("div", { class: "grid" }, tile(all.brier_model.toFixed(3) + " vs " + all.brier_market.toFixed(3),
+        "Brier: model vs market (lower is better)", all.brier_model < all.brier_market ? "good" : "bad")));
+    }
+    box.append(el("p", { class: "meta", text: all.resolved < 30
+      ? "Fewer than 30 resolved leans is too small a sample to say anything. Treat early numbers as noise."
+      : "Compare the two Brier scores: the model only adds value if its number is lower." }));
+    if (!es.length) { box.append(el("p", { class: "meta", text: "No picks recorded yet. The tracker has not found any, or has not run yet." })); return; }
+    const tb = el("table", {}, el("tr", {}, ["Lean", "Chance", "Question", "Entry", "Result"].map((h) => el("th", { text: h }))));
+    es.slice().reverse().slice(0, 100).forEach((e) => {
+      const res = e.outcome ? (e.lean === e.outcome ? "Won" : "Lost") : "Open";
+      tb.append(el("tr", {}, el("td", { text: e.lean }), el("td", { text: pct(PL.entryChance(e)) }), el("td", { text: e.question }),
+        el("td", { text: cents(e.entry_price) }),
+        el("td", { class: res === "Won" ? "good" : res === "Lost" ? "bad" : "", text: res })));
+    });
+    box.append(tb);
+  }
+
   // ---- wiring ----------------------------------------------------------------------
   document.querySelectorAll("nav button").forEach((b) => b.onclick = () => {
     document.querySelectorAll("nav button").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
-    ["picks", "record", "how"].forEach((id) => { $("#" + id).hidden = id !== b.dataset.tab; });
+    ["picks", "record", "public", "how"].forEach((id) => { $("#" + id).hidden = id !== b.dataset.tab; });
+    if (b.dataset.tab === "public") renderPublic();
   });
   $("#refresh").onclick = refresh;
   const bank = $("#bank");

@@ -88,12 +88,14 @@ h3.sec{font-size:1rem;margin:16px 0 8px}
 <nav role="tablist">
   <button role="tab" aria-selected="true" data-tab="picks">Picks</button>
   <button role="tab" aria-selected="false" data-tab="record">Scorecard</button>
+  <button role="tab" aria-selected="false" data-tab="public">Public record</button>
   <button role="tab" aria-selected="false" data-tab="how">How it works</button>
 </nav>
 
 <section id="picks">
   <div class="controls">
     <div class="ctl"><label>Minimum chance for an action</label><div class="filters" id="thr"></div></div>
+    <div class="ctl"><label>Ends within</label><div class="filters" id="hz"></div></div>
     <div class="ctl"><label for="bank">My bankroll in $ (optional, used only to size stakes)</label>
       <input id="bank" type="number" min="0" step="any" inputmode="decimal" placeholder="e.g. 200"></div>
   </div>
@@ -103,6 +105,7 @@ h3.sec{font-size:1rem;margin:16px 0 8px}
   <div id="list"></div>
 </section>
 <section id="record" hidden></section>
+<section id="public" hidden></section>
 
 <section id="how" class="how-page" hidden>
   <h2>What this is</h2>
@@ -111,6 +114,8 @@ h3.sec{font-size:1rem;margin:16px 0 8px}
   <ul>
     <li><b>Chance</b> is shown on every market: the chance it happens (Yes) and the chance it doesn't (No).</li>
     <li><b>Minimum chance</b> (default 70%) is the least chance the side you would buy must have. Raising it removes actions; lowering it can only add them.</li>
+    <li><b>Public record</b> is kept by an automatic tracker on GitHub, not in your browser. Every few hours it records the picks at the price it sees, and later marks each Won or Lost when the market settles. Everyone sees the same list, and each change is a public commit in the GitHub repository, so it can be checked.</li>
+    <li><b>Ends within</b> (default 6 months) hides markets that end later, because your money stays locked until the market is settled. Markets with no end date are hidden too. Choose Any to see everything.</li>
     <li><b>Action</b> means two things at once: the side has at least your minimum chance, and the price you would really pay (the ask for Yes, or 1 minus the bid for No) is at least 6 points below that chance.</li>
     <li><b>High chance, no edge</b> lists markets that are very likely but already priced that way. Buying them wins a few cents and risks the whole stake, so the app says no trade.</li>
     <li><b>Watch</b> means the model sees an edge, but on a side with less than your minimum chance.</li>
@@ -133,6 +138,7 @@ h3.sec{font-size:1rem;margin:16px 0 8px}
 <div class="disc">Information only, not financial advice. Prediction markets carry a real risk of losing everything you stake, and rules differ by country. Check that it is allowed where you live before you trade.</div>
 </div>
 <script src="engine.js"></script>
+<script src="config.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

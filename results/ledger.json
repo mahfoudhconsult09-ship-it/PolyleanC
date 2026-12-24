@@ -1,6 +1,6 @@
 {
  "version": 1,
- "updated": "2026-12-24T01:30:35.394Z",
+ "updated": "2026-12-24T10:31:49.623Z",
  "horizon_days": 180,
  "entries": [
   {"id":"2371049","question":"Will David Lisnard advance to the second round of the next French presidential election?","url":"https://polymarket.com/event/next-french-presidential-election-who-will-advance-to-the-2nd-round","lean":"No","confidence":"Low","entry_price":0.543,"market_p":0.468,"model_p":0.3862,"published":"2026-12-15T12:02:42.377Z","end":"2027-04-19T03:59:00Z","outcome":null}
